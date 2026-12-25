@@ -1,0 +1,13 @@
+scenario,start,goal,heuristic,path_length,nodes_explored,avg_time_ms
+1. Dekat (Lorong Bawah),"(15, 9)","(15, 13)",Manhattan,4,5,0.0217
+1. Dekat (Lorong Bawah),"(15, 9)","(15, 13)",Euclidean,4,5,0.0222
+2. Ghost House -> Pac-Man,"(9, 9)","(15, 9)",Manhattan,16,23,0.0948
+2. Ghost House -> Pac-Man,"(9, 9)","(15, 9)",Euclidean,16,41,0.1747
+3. Tengah -> Sudut Kiri Atas,"(9, 9)","(1, 1)",Manhattan,16,20,0.0858
+3. Tengah -> Sudut Kiri Atas,"(9, 9)","(1, 1)",Euclidean,16,27,0.1199
+4. Sudut Kiri Atas -> Kanan Bawah,"(1, 1)","(19, 17)",Manhattan,34,58,0.343
+4. Sudut Kiri Atas -> Kanan Bawah,"(1, 1)","(19, 17)",Euclidean,34,155,0.6593
+5. Sudut Kanan Atas -> Kiri Bawah,"(1, 17)","(19, 1)",Manhattan,34,37,0.1693
+5. Sudut Kanan Atas -> Kiri Bawah,"(1, 17)","(19, 1)",Euclidean,34,155,0.635
+6. Pac-Man -> Power Pellet Atas,"(15, 9)","(2, 1)",Manhattan,21,36,0.1517
+6. Pac-Man -> Power Pellet Atas,"(15, 9)","(2, 1)",Euclidean,21,58,0.2475
