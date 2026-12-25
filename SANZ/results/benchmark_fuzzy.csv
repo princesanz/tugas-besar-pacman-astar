@@ -1,0 +1,11 @@
+case,ghost_dist,power_dist,mu_aman,mu_waspada,mu_bahaya,threat_score,mode
+"Hantu sangat dekat, Power Pellet dekat",2,3,0.0,1.0,0.0,53.33,SEEK_POWER
+"Hantu sangat dekat, Power Pellet sedang",2,10,0.0,0.0,1.0,84.7,EVADE
+"Hantu sangat dekat, Power Pellet jauh",2,18,0.0,0.0,1.0,84.7,EVADE
+"Transisi hantu dekat-sedang, Power dekat-sedang",5,6,0.0,0.333,0.2,63.23,SEEK_POWER
+"Transisi hantu dekat-sedang, Power sedang-jauh",5,13,0.25,0.25,0.333,53.4,SEEK_POWER
+"Hantu sedang, Power Pellet dekat",8,3,0.0,1.0,0.0,53.33,SEEK_POWER
+"Hantu sedang, Power Pellet sedang",8,10,0.0,1.0,0.0,53.33,SEEK_POWER
+"Hantu sedang, Power Pellet jauh",8,18,1.0,0.0,0.0,17.72,COLLECT
+"Transisi hantu sedang-jauh, Power dekat",11,4,0.25,0.25,0.0,36.01,COLLECT
+"Hantu jauh, Power Pellet jauh",16,18,1.0,0.0,0.0,17.72,COLLECT

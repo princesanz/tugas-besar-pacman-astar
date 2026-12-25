@@ -1,4 +1,4 @@
-"""Game Pac-Man Sederhana dengan Pathfinding A* (Manual & Auto-Pilot)."""
+"""Game Pac-Man Multi-Modul AI: BFS, Greedy Best-First Search, A*, dan Logika Fuzzy (Mamdani)."""
 
 from __future__ import annotations
 
@@ -9,12 +9,19 @@ from typing import Callable, List, Optional, Set, Tuple
 
 import pygame
 
-from astar import AStarResult, Coord, astar, heuristic_distance
+from astar import (
+    ALGORITHM_LABELS,
+    Coord,
+    SearchResult,
+    heuristic_distance,
+    search_path,
+)
+from fuzzy_ai import FuzzyDecision, evaluate_pacman_fuzzy
 from maze import MazeData, load_maze
 
 # Konfigurasi tampilan
 TILE_SIZE = 32
-PANEL_WIDTH = 290
+PANEL_WIDTH = 306
 FPS = 60
 
 # Palet warna Classic Arcade Neon
@@ -33,11 +40,14 @@ TEXT_DIM = (148, 163, 184)
 ACCENT_GREEN = (52, 211, 153)
 ACCENT_CYAN = (56, 189, 248)
 ACCENT_RED = (239, 68, 68)
+ACCENT_PURPLE = (192, 132, 252)
+
+ALGORITHMS_ORDER: Tuple[str, ...] = ("astar", "bfs", "greedy")
 
 GHOST_SPECS = [
     ("Blinky", (239, 68, 68), 0.0),    # Merah: kejar langsung posisi Pac-Man
     ("Pinky", (244, 114, 182), 2.0),   # Pink: hadang 2 langkah di depan Pac-Man
-    ("Inky", (34, 211, 238), 4.0),     # Cyan: kejar langsung setelah jeda singkat
+    ("Inky", (34, 211, 238), 4.0),     # Cyan: kejar langsung setelah jeda 4 detik
 ]
 
 CORNERS: Tuple[Coord, ...] = ((1, 1), (1, 17), (19, 1), (19, 17))
@@ -63,7 +73,7 @@ class Ghost:
     release_delay: float = 0.0
     speed: float = 104.0
     path: List[Coord] = field(default_factory=list)
-    last_result: Optional[AStarResult] = None
+    last_result: Optional[SearchResult] = None
     repath_timer: float = 0.0
 
     def reset(self) -> None:
@@ -82,15 +92,23 @@ class Button:
 
 
 class PacManGame:
-    """Engine & state game Pac-Man berbasis A*."""
+    """Engine & state game Pac-Man dengan BFS, Greedy Best-First, A*, dan Fuzzy Mamdani."""
 
     def __init__(self) -> None:
         self.maze: MazeData = load_maze()
-        self.heuristic: str = "manhattan"
+        self.algorithm: str = "astar"      # astar | bfs | greedy
+        self.heuristic: str = "manhattan"  # manhattan | euclidean
         self.show_astar: bool = True
         self.auto_pilot: bool = False
         self.speed_mult: float = 1.0
         self.paused: bool = False
+        self.last_fuzzy: Optional[FuzzyDecision] = None
+        self.walkable_cells: List[Coord] = [
+            (r, c)
+            for r in range(self.maze.rows)
+            for c in range(self.maze.cols)
+            if self.maze.grid[r][c] == 0
+        ]
         self.reset_game()
 
     def reset_game(self) -> None:
@@ -98,6 +116,12 @@ class PacManGame:
         self.pellets: Set[Coord] = set(self.maze.pellets)
         self.power_pellets: Set[Coord] = set(self.maze.power_pellets)
         self.total_pellets = len(self.pellets) + len(self.power_pellets)
+        self.walkable_cells = [
+            (r, c)
+            for r in range(self.maze.rows)
+            for c in range(self.maze.cols)
+            if self.maze.grid[r][c] == 0
+        ]
 
         self.score = 0
         self.lives = 3
@@ -123,6 +147,7 @@ class PacManGame:
 
         self._reset_positions()
         self._recompute_ghost_paths()
+        self._evaluate_fuzzy_state()
 
     def _reset_positions(self) -> None:
         self.pac_x, self.pac_y = cell_center(self.maze.pacman_start)
@@ -148,6 +173,13 @@ class PacManGame:
     def toggle_visual(self) -> None:
         self.show_astar = not self.show_astar
 
+    def cycle_algorithm(self) -> None:
+        idx = ALGORITHMS_ORDER.index(self.algorithm)
+        self.algorithm = ALGORITHMS_ORDER[(idx + 1) % len(ALGORITHMS_ORDER)]
+        self._recompute_ghost_paths()
+        if self.auto_pilot:
+            self.pac_repath_timer = 0.0
+
     def toggle_heuristic(self) -> None:
         self.heuristic = "euclidean" if self.heuristic == "manhattan" else "manhattan"
         self._recompute_ghost_paths()
@@ -162,12 +194,43 @@ class PacManGame:
     def set_direction(self, d: Coord) -> None:
         self.next_dir = d
 
+    def _ghost_cells(self) -> List[Coord]:
+        return [pixel_to_cell(g.x, g.y, self.maze.rows, self.maze.cols) for g in self.ghosts]
+
+    def _evaluate_fuzzy_state(self) -> FuzzyDecision:
+        p_cell = self.pac_cell
+        g_cells = self._ghost_cells()
+        min_ghost_dist = min(
+            (heuristic_distance(p_cell, gc, "manhattan") for gc in g_cells),
+            default=20.0,
+        )
+        has_power = bool(self.power_pellets)
+        min_power_dist = (
+            min(heuristic_distance(p_cell, pp, "manhattan") for pp in self.power_pellets)
+            if has_power
+            else 20.0
+        )
+        decision = evaluate_pacman_fuzzy(
+            ghost_dist=min_ghost_dist,
+            power_dist=min_power_dist,
+            has_power_pellet=has_power,
+            power_active=self.power_timer > 0,
+        )
+        self.last_fuzzy = decision
+        return decision
+
     def _recompute_ghost_paths(self) -> None:
         p_cell = self.pac_cell
         for g in self.ghosts:
             g_cell = pixel_to_cell(g.x, g.y, self.maze.rows, self.maze.cols)
             target = self._choose_ghost_target(g, p_cell)
-            res = astar(self.maze.grid, g_cell, target, heuristic=self.heuristic)
+            res = search_path(
+                self.maze.grid,
+                g_cell,
+                target,
+                algorithm=self.algorithm,
+                heuristic=self.heuristic,
+            )
             g.last_result = res
             g.path = res.path if res.found else []
 
@@ -185,34 +248,102 @@ class PacManGame:
 
     def _compute_autopilot_path(self) -> None:
         p_cell = self.pac_cell
-        ghost_cells = {
-            pixel_to_cell(g.x, g.y, self.maze.rows, self.maze.cols) for g in self.ghosts
-        }
+        g_cells = self._ghost_cells()
+        decision = self._evaluate_fuzzy_state()
 
-        # Hindari sel hantu dan tetangga langsungnya jika tidak sedang power mode
+        # Bentuk zona bahaya di sekitar hantu jika tidak sedang Power Mode
         danger: Set[Coord] = set()
         if self.power_timer <= 0:
-            for gr, gc in ghost_cells:
+            for gr, gc in g_cells:
                 danger.add((gr, gc))
                 for dr, dc in ((0, 1), (1, 0), (0, -1), (-1, 0)):
                     danger.add((gr + dr, gc + dc))
             danger.discard(p_cell)
 
+        # 1. HUNT_GHOST: saat Power Pellet aktif, buru hantu terdekat jika terjangkau
+        if decision.mode == "HUNT_GHOST":
+            nearest_ghost = min(g_cells, key=lambda gc: heuristic_distance(p_cell, gc, "manhattan"))
+            res = search_path(
+                self.maze.grid,
+                p_cell,
+                nearest_ghost,
+                algorithm=self.algorithm,
+                heuristic=self.heuristic,
+            )
+            if res.found and len(res.path) > 1:
+                self.pac_path = res.path
+                return
+
+        # 2. EVADE: skor ancaman Fuzzy >= 65 -> cari sel aman terjauh dari hantu
+        if decision.mode == "EVADE":
+            safe_candidates = [c for c in self.walkable_cells if c != p_cell and c not in danger]
+            safe_candidates.sort(
+                key=lambda c: (
+                    min(heuristic_distance(c, gc, "manhattan") for gc in g_cells),
+                    -heuristic_distance(c, p_cell, "manhattan") * 0.2,
+                ),
+                reverse=True,
+            )
+            for goal in safe_candidates[:5]:
+                res = search_path(
+                    self.maze.grid,
+                    p_cell,
+                    goal,
+                    algorithm=self.algorithm,
+                    heuristic=self.heuristic,
+                    blocked=danger,
+                )
+                if res.found and len(res.path) > 1:
+                    self.pac_path = res.path
+                    return
+
+        # 3. SEEK_POWER: skor ancaman 40..65 & Power Pellet tersedia -> dekati Power Pellet
+        if decision.mode == "SEEK_POWER" and self.power_pellets:
+            ordered_pp = sorted(
+                self.power_pellets,
+                key=lambda t: heuristic_distance(p_cell, t, "manhattan"),
+            )
+            for goal in ordered_pp:
+                res = search_path(
+                    self.maze.grid,
+                    p_cell,
+                    goal,
+                    algorithm=self.algorithm,
+                    heuristic=self.heuristic,
+                    blocked=danger,
+                )
+                if res.found and len(res.path) > 1:
+                    self.pac_path = res.path
+                    return
+
+        # 4. COLLECT (default / fallback): kumpulkan pelet terdekat menghindari zona bahaya
         targets = self.power_pellets | self.pellets
         if not targets:
             self.pac_path = []
             return
 
-        # Pilih pelet terdekat berdasarkan jarak heuristik
         ordered = sorted(targets, key=lambda t: heuristic_distance(p_cell, t, self.heuristic))
         for goal in ordered[:5]:
-            res = astar(self.maze.grid, p_cell, goal, heuristic=self.heuristic, blocked=danger)
+            res = search_path(
+                self.maze.grid,
+                p_cell,
+                goal,
+                algorithm=self.algorithm,
+                heuristic=self.heuristic,
+                blocked=danger,
+            )
             if res.found and len(res.path) > 1:
                 self.pac_path = res.path
                 return
 
         # Fallback tanpa blokir jika terpojok
-        res = astar(self.maze.grid, p_cell, ordered[0], heuristic=self.heuristic)
+        res = search_path(
+            self.maze.grid,
+            p_cell,
+            ordered[0],
+            algorithm=self.algorithm,
+            heuristic=self.heuristic,
+        )
         self.pac_path = res.path if res.found else []
 
     def update(self, dt: float) -> None:
@@ -231,7 +362,7 @@ class PacManGame:
         if self.power_timer > 0:
             self.power_timer = max(0.0, self.power_timer - dt)
 
-        # 1. Gerakkan Pac-Man (Auto-Pilot A* atau Manual)
+        # 1. Gerakkan Pac-Man (Auto-Pilot Fuzzy + Search atau Manual)
         if self.auto_pilot:
             self.pac_repath_timer -= dt
             if self.pac_repath_timer <= 0 or len(self.pac_path) <= 1:
@@ -240,6 +371,7 @@ class PacManGame:
             self._move_pacman_along_path(dt)
         else:
             self._move_pacman_manual(dt)
+            self._evaluate_fuzzy_state()
 
         # 2. Cek konsumsi pelet
         p_cell = self.pac_cell
@@ -256,7 +388,7 @@ class PacManGame:
             self.state = "WIN"
             return
 
-        # 3. Gerakkan Hantu dengan A*
+        # 3. Gerakkan Hantu dengan algoritma pencarian aktif (A* / BFS / Greedy)
         for g in self.ghosts:
             if self.elapsed < g.release_delay:
                 continue
@@ -265,7 +397,13 @@ class PacManGame:
             if g.repath_timer <= 0 or len(g.path) <= 1:
                 g_cell = pixel_to_cell(g.x, g.y, self.maze.rows, self.maze.cols)
                 target = self._choose_ghost_target(g, p_cell)
-                res = astar(self.maze.grid, g_cell, target, heuristic=self.heuristic)
+                res = search_path(
+                    self.maze.grid,
+                    g_cell,
+                    target,
+                    algorithm=self.algorithm,
+                    heuristic=self.heuristic,
+                )
                 g.last_result = res
                 g.path = res.path if res.found else []
                 g.repath_timer = 0.25
@@ -312,7 +450,6 @@ class PacManGame:
         cx, cy = cell_center(cur_cell)
         near_center = abs(self.pac_x - cx) <= 4.5 and abs(self.pac_y - cy) <= 4.5
 
-        # Belok halus saat berada di dekat titik tengah tile
         if self.next_dir != (0, 0) and near_center:
             cand = (cur_cell[0] + self.next_dir[0], cur_cell[1] + self.next_dir[1])
             if self._is_walkable(cand):
@@ -324,7 +461,6 @@ class PacManGame:
         if self.pac_dir == (0, 0):
             return
 
-        # Pastikan sel di depan tidak berupa dinding
         ahead = (cur_cell[0] + self.pac_dir[0], cur_cell[1] + self.pac_dir[1])
         if not self._is_walkable(ahead) and near_center:
             self.pac_x, self.pac_y = cx, cy
@@ -335,7 +471,6 @@ class PacManGame:
         nx = self.pac_x + self.pac_dir[1] * step
         ny = self.pac_y + self.pac_dir[0] * step
 
-        # Cegah menembus dinding saat bergerak cepat
         if not self._is_walkable(ahead):
             if self.pac_dir[1] > 0:
                 nx = min(nx, cx)
@@ -365,7 +500,7 @@ class PacManGame:
 
 
 class PacManRenderer:
-    """Renderer Pygame untuk labirin, Pac-Man, Hantu, overlay A*, dan HUD."""
+    """Renderer Pygame untuk labirin, Pac-Man, Hantu, overlay pencarian, dan HUD Fuzzy."""
 
     def __init__(self, screen: pygame.Surface, maze: MazeData) -> None:
         self.screen = screen
@@ -375,10 +510,10 @@ class PacManRenderer:
         self.buttons: List[Button] = []
         self.t = 0.0
 
-        self.font_title = pygame.font.SysFont("dejavusans", 18, bold=True)
-        self.font_h2 = pygame.font.SysFont("dejavusans", 13, bold=True)
-        self.font_body = pygame.font.SysFont("dejavusans", 12)
-        self.font_mono = pygame.font.SysFont("dejavusansmono", 12, bold=True)
+        self.font_title = pygame.font.SysFont("dejavusans", 16, bold=True)
+        self.font_h2 = pygame.font.SysFont("dejavusans", 11, bold=True)
+        self.font_body = pygame.font.SysFont("dejavusans", 11)
+        self.font_mono = pygame.font.SysFont("dejavusansmono", 11, bold=True)
         self.font_big = pygame.font.SysFont("dejavusans", 34, bold=True)
 
     def handle_click(self, pos: Tuple[int, int]) -> None:
@@ -402,7 +537,6 @@ class PacManRenderer:
     def _draw_maze(self, game: PacManGame) -> None:
         self.overlay.fill((0, 0, 0, 0))
 
-        # 1. Dinding labirin
         for r in range(game.maze.rows):
             for c in range(game.maze.cols):
                 if game.maze.grid[r][c] == 1:
@@ -410,7 +544,6 @@ class PacManRenderer:
                     pygame.draw.rect(self.screen, WALL_FILL, rect, border_radius=5)
                     pygame.draw.rect(self.screen, WALL_BORDER, rect, width=1, border_radius=5)
 
-        # 2. Visualisasi A* (visited nodes Blinky + garis jalur semua hantu & auto-pilot)
         if game.show_astar:
             blinky = game.ghosts[0]
             if blinky.last_result and blinky.last_result.visited_order:
@@ -430,7 +563,6 @@ class PacManRenderer:
 
             self.screen.blit(self.overlay, (0, 0))
 
-        # 3. Pelet & Power Pellet
         for cell in game.pellets:
             cx, cy = cell_center(cell)
             pygame.draw.circle(self.screen, PELLET_COLOR, (int(cx), int(cy)), 3)
@@ -441,7 +573,6 @@ class PacManRenderer:
             pygame.draw.circle(self.screen, POWER_COLOR, (int(cx), int(cy)), pulse)
 
     def _draw_entities(self, game: PacManGame) -> None:
-        # Gambar Pac-Man dengan animasi mulut mengunyah
         px, py = int(game.pac_x), int(game.pac_y)
         radius = 12
         pygame.draw.circle(self.screen, PACMAN_COLOR, (px, py), radius)
@@ -453,13 +584,11 @@ class PacManRenderer:
         p3 = (px + int(math.cos(angle + mouth_open) * (radius + 2)), py + int(math.sin(angle + mouth_open) * (radius + 2)))
         pygame.draw.polygon(self.screen, BG_COLOR, [p1, p2, p3])
 
-        # Gambar Hantu (arcade silhouette + mata)
         for g in game.ghosts:
             gx, gy = int(g.x), int(g.y)
             col = FRIGHT_COLOR if game.power_timer > 0 else g.color
             pygame.draw.circle(self.screen, col, (gx, gy - 2), 11)
             pygame.draw.rect(self.screen, col, (gx - 11, gy - 2, 22, 12), border_radius=3)
-            # Mata putih & pupil
             pygame.draw.circle(self.screen, (255, 255, 255), (gx - 4, gy - 3), 3)
             pygame.draw.circle(self.screen, (255, 255, 255), (gx + 4, gy - 3), 3)
             pygame.draw.circle(self.screen, (15, 23, 42), (gx - 3, gy - 3), 1)
@@ -470,19 +599,18 @@ class PacManRenderer:
         pygame.draw.rect(self.screen, PANEL_COLOR, (px, 0, PANEL_WIDTH, self.map_h))
         pygame.draw.line(self.screen, BORDER_COLOR, (px, 0), (px, self.map_h), 1)
 
-        cx = px + 14
-        cw = PANEL_WIDTH - 28
-        y = 16
+        cx = px + 12
+        cw = PANEL_WIDTH - 24
+        y = 10
 
-        # Judul
-        title = self.font_title.render("PAC-MAN // A* AI", True, PACMAN_COLOR)
-        sub = self.font_body.render("Single-Method Pathfinding (A*)", True, TEXT_DIM)
+        title = self.font_title.render("PAC-MAN // MULTI-MODUL AI", True, PACMAN_COLOR)
+        sub = self.font_body.render("BFS | Greedy | A* | Logika Fuzzy", True, TEXT_DIM)
         self.screen.blit(title, (cx, y))
-        self.screen.blit(sub, (cx, y + 24))
-        y += 54
+        self.screen.blit(sub, (cx, y + 21))
+        y += 42
 
         # Card 1: Status Game
-        self._draw_card(cx, y, cw, 118, "STATUS GAME")
+        self._draw_card(cx, y, cw, 94, "STATUS GAME")
         left_pellets = len(game.pellets) + len(game.power_pellets)
         rows_info = [
             ("Skor", str(game.score), PACMAN_COLOR),
@@ -495,48 +623,79 @@ class PacManRenderer:
             ),
         ]
         for idx, (k, v, col) in enumerate(rows_info):
-            ry = y + 28 + idx * 21
+            ry = y + 23 + idx * 17
             self.screen.blit(self.font_body.render(k, True, TEXT_DIM), (cx + 10, ry))
             vs = self.font_mono.render(v, True, col)
             self.screen.blit(vs, (cx + cw - vs.get_width() - 10, ry))
-        y += 128
+        y += 102
 
-        # Card 2: Metrik A* Real-Time (Blinky -> Pac-Man)
-        self._draw_card(cx, y, cw, 120, "METRIK A* (BLINKY -> PAC-MAN)")
+        # Card 2: Metrik Pencarian Real-Time (Blinky -> Pac-Man)
+        self._draw_card(cx, y, cw, 112, "METRIK PENCARIAN (BLINKY)")
         res = game.ghosts[0].last_result
+        algo_label = ALGORITHM_LABELS.get(game.algorithm, game.algorithm.upper())
+        heur_label = "-" if game.algorithm == "bfs" else game.heuristic.capitalize()
         metrics = [
-            ("Heuristik", game.heuristic.capitalize(), ACCENT_CYAN),
+            ("Algoritma", algo_label, ACCENT_PURPLE),
+            ("Heuristik", heur_label, ACCENT_CYAN),
             ("Panjang Jalur", f"{res.path_length} langkah" if res else "-", ACCENT_GREEN),
             ("Node Dieksplorasi", str(res.nodes_explored) if res else "-", TEXT_COLOR),
             ("Waktu Komputasi", f"{res.compute_time_ms:.3f} ms" if res else "-", PACMAN_COLOR),
         ]
         for idx, (k, v, col) in enumerate(metrics):
-            ry = y + 28 + idx * 21
+            ry = y + 23 + idx * 17
             self.screen.blit(self.font_body.render(k, True, TEXT_DIM), (cx + 10, ry))
             vs = self.font_mono.render(v, True, col)
             self.screen.blit(vs, (cx + cw - vs.get_width() - 10, ry))
-        y += 130
+        y += 120
 
-        # Card 3: Kontrol Interaktif
-        self._draw_card(cx, y, cw, 206, "KONTROL & DEMO")
+        # Card 3: Logika Fuzzy Mamdani (Auto-Pilot)
+        self._draw_card(cx, y, cw, 94, "LOGIKA FUZZY MAMDANI")
+        fz = game.last_fuzzy
+        mode_colors = {
+            "EVADE": ACCENT_RED,
+            "SEEK_POWER": POWER_COLOR,
+            "COLLECT": ACCENT_GREEN,
+            "HUNT_GHOST": ACCENT_CYAN,
+        }
+        fuzzy_rows = [
+            ("Jarak Hantu", f"{fz.ghost_dist:.0f} petak" if fz else "-", TEXT_COLOR),
+            ("Jarak Power", f"{fz.power_dist:.0f} petak" if fz else "-", TEXT_COLOR),
+            ("Skor Ancaman", f"{fz.threat_score:.1f} / 100" if fz else "-", PACMAN_COLOR),
+            ("Keputusan", fz.mode if fz else "-", mode_colors.get(fz.mode, TEXT_COLOR) if fz else TEXT_DIM),
+        ]
+        for idx, (k, v, col) in enumerate(fuzzy_rows):
+            ry = y + 23 + idx * 17
+            self.screen.blit(self.font_body.render(k, True, TEXT_DIM), (cx + 10, ry))
+            vs = self.font_mono.render(v, True, col)
+            self.screen.blit(vs, (cx + cw - vs.get_width() - 10, ry))
+        y += 102
+
+        # Card 4: Kontrol Interaktif
+        self._draw_card(cx, y, cw, 212, "KONTROL & DEMO")
         btns = [
             (
-                f"[SPACE] Auto A*: {'ON' if game.auto_pilot else 'OFF'}",
+                f"[SPACE] Auto Fuzzy: {'ON' if game.auto_pilot else 'OFF'}",
                 game.toggle_auto_pilot,
                 game.auto_pilot,
                 PACMAN_COLOR,
             ),
             (
-                f"[V] Visual A*: {'ON' if game.show_astar else 'OFF'}",
+                f"[M] Algoritma: {algo_label}",
+                game.cycle_algorithm,
+                True,
+                ACCENT_PURPLE,
+            ),
+            (
+                f"[H] Heuristik: {heur_label}",
+                game.toggle_heuristic,
+                game.algorithm != "bfs",
+                ACCENT_CYAN,
+            ),
+            (
+                f"[V] Visual Jalur: {'ON' if game.show_astar else 'OFF'}",
                 game.toggle_visual,
                 game.show_astar,
                 ACCENT_GREEN,
-            ),
-            (
-                f"[H] Heuristik: {game.heuristic.capitalize()}",
-                game.toggle_heuristic,
-                True,
-                ACCENT_CYAN,
             ),
             (
                 f"[F] Kecepatan: {game.speed_mult:.0f}x",
@@ -553,27 +712,25 @@ class PacManRenderer:
             ("[R] Ulang Game", game.reset_game, False, ACCENT_RED),
         ]
         for idx, (label, action, active, accent) in enumerate(btns):
-            by = y + 26 + idx * 29
-            btn = Button(pygame.Rect(cx + 10, by, cw - 20, 24), label, action, active, accent)
+            by = y + 23 + idx * 26
+            btn = Button(pygame.Rect(cx + 10, by, cw - 20, 22), label, action, active, accent)
             self._draw_button(btn, mouse_pos)
-        y += 216
+        y += 220
 
         # Panduan singkat
-        self._draw_card(cx, y, cw, 114, "CARA BERMAIN")
+        self._draw_card(cx, y, cw, 58, "PANDUAN")
         tips = [
-            "• Panah / WASD : Gerak manual",
-            "• Tombol SPACE : Pac-Man Auto A*",
-            "• Pelet Oranye : Hantu takut (7 dtk)",
-            "• Merah/Pink/Cyan mengejar pakai A*",
+            "Panah/WASD: Manual | SPACE: Auto Fuzzy",
+            "M: Ganti A*/BFS/Greedy | H: Heuristik",
         ]
         for idx, tip in enumerate(tips):
-            self.screen.blit(self.font_body.render(tip, True, TEXT_DIM), (cx + 10, y + 27 + idx * 20))
+            self.screen.blit(self.font_body.render(tip, True, TEXT_DIM), (cx + 10, y + 21 + idx * 17))
 
     def _draw_card(self, x: int, y: int, w: int, h: int, title: str) -> None:
         rect = pygame.Rect(x, y, w, h)
-        pygame.draw.rect(self.screen, CARD_COLOR, rect, border_radius=8)
-        pygame.draw.rect(self.screen, BORDER_COLOR, rect, width=1, border_radius=8)
-        self.screen.blit(self.font_h2.render(title, True, TEXT_DIM), (x + 10, y + 7))
+        pygame.draw.rect(self.screen, CARD_COLOR, rect, border_radius=7)
+        pygame.draw.rect(self.screen, BORDER_COLOR, rect, width=1, border_radius=7)
+        self.screen.blit(self.font_h2.render(title, True, TEXT_DIM), (x + 10, y + 5))
 
     def _draw_button(self, btn: Button, mouse_pos: Tuple[int, int]) -> None:
         self.buttons.append(btn)
@@ -591,8 +748,8 @@ class PacManRenderer:
             border = BORDER_COLOR
             fg = TEXT_DIM
 
-        pygame.draw.rect(self.screen, bg, btn.rect, border_radius=6)
-        pygame.draw.rect(self.screen, border, btn.rect, width=2 if btn.active else 1, border_radius=6)
+        pygame.draw.rect(self.screen, bg, btn.rect, border_radius=5)
+        pygame.draw.rect(self.screen, border, btn.rect, width=2 if btn.active else 1, border_radius=5)
         surf = self.font_mono.render(btn.label, True, fg)
         self.screen.blit(
             surf,
@@ -622,7 +779,7 @@ def main() -> None:
     game = PacManGame()
     win_w = game.maze.cols * TILE_SIZE + PANEL_WIDTH
     win_h = game.maze.rows * TILE_SIZE
-    pygame.display.set_caption("Pac-Man A* Pathfinding")
+    pygame.display.set_caption("Pac-Man Multi-Modul AI (BFS, Greedy, A*, Fuzzy)")
     screen = pygame.display.set_mode((win_w, win_h))
     clock = pygame.time.Clock()
     renderer = PacManRenderer(screen, game.maze)
@@ -649,6 +806,8 @@ def main() -> None:
                     game.set_direction((0, 1))
                 elif k == pygame.K_SPACE:
                     game.toggle_auto_pilot()
+                elif k == pygame.K_m:
+                    game.cycle_algorithm()
                 elif k == pygame.K_v:
                     game.toggle_visual()
                 elif k == pygame.K_h:

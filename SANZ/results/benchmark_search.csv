@@ -1,0 +1,25 @@
+scenario,start,goal,method,algorithm,heuristic,path_length,nodes_explored,avg_time_ms
+1. Dekat (Lorong Bawah),"(15, 9)","(15, 13)",BFS,bfs,none,4,12,0.0327
+1. Dekat (Lorong Bawah),"(15, 9)","(15, 13)",Greedy (Manhattan),greedy,manhattan,4,5,0.0198
+1. Dekat (Lorong Bawah),"(15, 9)","(15, 13)",A* (Manhattan),astar,manhattan,4,5,0.0269
+1. Dekat (Lorong Bawah),"(15, 9)","(15, 13)",A* (Euclidean),astar,euclidean,4,5,0.0442
+2. Ghost House -> Pac-Man,"(9, 9)","(15, 9)",BFS,bfs,none,16,149,0.4549
+2. Ghost House -> Pac-Man,"(9, 9)","(15, 9)",Greedy (Manhattan),greedy,manhattan,16,23,0.1554
+2. Ghost House -> Pac-Man,"(9, 9)","(15, 9)",A* (Manhattan),astar,manhattan,16,23,0.1217
+2. Ghost House -> Pac-Man,"(9, 9)","(15, 9)",A* (Euclidean),astar,euclidean,16,41,0.3147
+3. Tengah -> Sudut Kiri Atas,"(9, 9)","(1, 1)",BFS,bfs,none,16,156,0.5522
+3. Tengah -> Sudut Kiri Atas,"(9, 9)","(1, 1)",Greedy (Manhattan),greedy,manhattan,16,20,0.0837
+3. Tengah -> Sudut Kiri Atas,"(9, 9)","(1, 1)",A* (Manhattan),astar,manhattan,16,20,0.1083
+3. Tengah -> Sudut Kiri Atas,"(9, 9)","(1, 1)",A* (Euclidean),astar,euclidean,16,27,0.1486
+4. Sudut Kiri Atas -> Kanan Bawah,"(1, 1)","(19, 17)",BFS,bfs,none,34,203,0.6574
+4. Sudut Kiri Atas -> Kanan Bawah,"(1, 1)","(19, 17)",Greedy (Manhattan),greedy,manhattan,48,51,0.3555
+4. Sudut Kiri Atas -> Kanan Bawah,"(1, 1)","(19, 17)",A* (Manhattan),astar,manhattan,34,58,0.5222
+4. Sudut Kiri Atas -> Kanan Bawah,"(1, 1)","(19, 17)",A* (Euclidean),astar,euclidean,34,155,1.3823
+5. Sudut Kanan Atas -> Kiri Bawah,"(1, 17)","(19, 1)",BFS,bfs,none,34,203,0.6183
+5. Sudut Kanan Atas -> Kiri Bawah,"(1, 17)","(19, 1)",Greedy (Manhattan),greedy,manhattan,34,37,0.2482
+5. Sudut Kanan Atas -> Kiri Bawah,"(1, 17)","(19, 1)",A* (Manhattan),astar,manhattan,34,37,0.2156
+5. Sudut Kanan Atas -> Kiri Bawah,"(1, 17)","(19, 1)",A* (Euclidean),astar,euclidean,34,155,1.0457
+6. Pac-Man -> Power Pellet Atas,"(15, 9)","(2, 1)",BFS,bfs,none,21,191,0.747
+6. Pac-Man -> Power Pellet Atas,"(15, 9)","(2, 1)",Greedy (Manhattan),greedy,manhattan,27,33,0.2268
+6. Pac-Man -> Power Pellet Atas,"(15, 9)","(2, 1)",A* (Manhattan),astar,manhattan,21,36,0.1978
+6. Pac-Man -> Power Pellet Atas,"(15, 9)","(2, 1)",A* (Euclidean),astar,euclidean,21,58,0.3926
